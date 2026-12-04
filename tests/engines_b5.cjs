@@ -13,6 +13,7 @@ const CSV_PFS = 'study,diff,se,tau\n' + Y.map((y, i) => `S${i + 1},${y},${S[i]},
 const CSV_SAME = 'study,diff,se,tau\nA,1,1,12\nB,1,2,12\nC,1,3,12';
 
 async function run(page, csv) {
+  await page.goto(URL0);   // fresh page: after Run the page switches to the forest tab and hides the CSV box
   await page.fill('#csv-area', csv);
   await page.click('#importCsvBtn');
   await page.click('#runAnalysis');
