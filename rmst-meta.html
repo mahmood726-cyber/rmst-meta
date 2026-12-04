@@ -1077,6 +1077,15 @@ function runAnalysis() {
       '). RMST differences are only comparable at a common horizon; analyse each horizon separately.</div>';
     return;
   }
+  // a row without tau* cannot be assumed to share the others' horizon: refuse rather than pool it silently
+  var noHorizon = studies.filter(function(s) { return s.tau == null; }).map(function(s) { return s.name; });
+  if (horizons.length === 1 && noHorizon.length > 0) {
+    lastResults = null;
+    errDiv.innerHTML = '<div class="alert alert-warn">' + escapeHtml(noHorizon.join(', ')) + (noHorizon.length > 1 ? ' have' : ' has') +
+      ' no time horizon (tau*), while the other studies use tau* = ' + horizons[0] +
+      '. RMST differences are only comparable at a common horizon; enter tau* for every study.</div>';
+    return;
+  }
 
   var diffs = studies.map(function(s) { return s.diff; });
   var ses = studies.map(function(s) { return s.seDiff; });
