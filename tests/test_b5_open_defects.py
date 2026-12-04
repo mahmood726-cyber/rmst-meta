@@ -82,6 +82,48 @@ def test_egger_refuses_all_zero_effects():
     assert got is not None and got.get("refused") is True, got
 
 
+def test_egger_refuses_corpus_identical_effects():
+    # P37 validation corpus probe P6-identical/diff: effects 5, 5, 5 with SEs 1, 2, 3 (the page printed t 0.3642,
+    # p 0.7776 there before the B5 fix). Its residual sum of squares is pure rounding (7.9e-31).
+    got = _stats("eggerTest([5, 5, 5], [1, 2, 3])")
+    assert got is not None and got.get("refused") is True, got
+
+
+def test_egger_refusal_reports_sse_against_the_rounding_floor():
+    for expr in ("eggerTest([5, 5, 5], [1, 2, 3])", "eggerTest([1, 1, 1], [1, 2, 3])", "eggerTest([0, 0, 0, 0], [1, 2, 3, 4])"):
+        got = _stats(expr)
+        assert got.get("refused") is True and got["sse"] <= got["sseFloor"], (expr, got)
+
+
+# Review finding on PR #16: the first refusal rule (sse <= 1e-20 * Szz) also refused effects that differ in the 11th
+# digit, where the statistic is well defined. Exact rational arithmetic gives t = -1/21 (df 1); R 4.6.0
+# lm(I(y/se) ~ I(1/se)) gives t = -0.0476332 and metafor 5.2.1 regtest(rma(method = "FE"), model = "lm") -0.0476108,
+# neither with a warning (both carry ~4 significant digits: the residuals are ~1e-11 relative).
+NEAR_Y, NEAR_S = [1, 1.00000000001, 0.99999999999], [1, 2, 3]
+R_LM_T_NEAR = -0.047633181442746614
+
+
+def test_egger_computed_when_effects_differ_beyond_rounding():
+    got = _stats(f"eggerTest({NEAR_Y}, {NEAR_S})")
+    assert got is not None and not got.get("refused"), got
+    assert got["sse"] > got["sseFloor"], got
+    assert abs(got["t"] - (-1 / 21)) <= 1e-3 * (1 / 21), got
+    assert abs(got["t"] - R_LM_T_NEAR) <= 1e-3 * abs(R_LM_T_NEAR), got
+    assert 0.9 < got["pValue"] < 1, got
+
+
+@pytest.mark.skipif(RSCRIPT is None, reason="Rscript not installed")
+def test_r_computes_egger_when_effects_differ_beyond_rounding():
+    # live R: the hardcoded R value above, and the page's t, against lm(z ~ I(1/se)) on the same input
+    code = ("y <- c(1, 1.00000000001, 0.99999999999); se <- c(1, 2, 3);"
+            " cat(sprintf('%.17g\\n', summary(lm(I(y/se) ~ I(1/se)))$coefficients[1, 3]))")
+    res = subprocess.run([RSCRIPT, "--vanilla", "-e", code], capture_output=True, text=True, timeout=300, check=False)
+    t_r = float(res.stdout.split()[0])
+    assert abs(t_r - R_LM_T_NEAR) <= 1e-9 * abs(R_LM_T_NEAR), res.stdout
+    got = _stats(f"eggerTest({NEAR_Y}, {NEAR_S})")
+    assert not got.get("refused") and abs(got["t"] - t_r) <= 1e-3 * abs(t_r), (got, t_r)
+
+
 def test_egger_still_computed_on_real_data():
     got = _stats(f"eggerTest({Y}, {S})")
     assert not got.get("refused") and abs(got["t"] - 1.8288357022612605) <= 1e-9 * 1.83, got
