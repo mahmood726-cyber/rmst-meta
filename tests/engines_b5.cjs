@@ -1,0 +1,50 @@
+'use strict';
+// Three-engine check of the B5 fixes in rmst-meta.html (Chrome, Firefox, WebKit) through the page's own CSV import
+// and Run buttons.   node tests/engines_b5.cjs <baseUrl> [playwright-core path]
+// Needs a static server for the repository root; Firefox and WebKit from PLAYWRIGHT_BROWSERS_PATH.
+// 1. Worked-example PFS differences (diff mode): the Report results-table heterogeneity line prints p(Q) = 0.2394
+//    (R 4.6.0 / metafor 5.2.1: 0.23936098121996377), and the Egger card shows t = 1.829, p = 0.1414.
+// 2. Three identical effects (SE 1, 2, 3): the Egger card and the Report line say "not computed"; no t or p shown.
+const [base, pwPath] = process.argv.slice(2);
+const { chromium, firefox, webkit } = require(pwPath || 'playwright-core');
+const URL0 = base.replace(/\/+$/, '') + '/rmst-meta.html';
+const Y = [2.45, 1.32, 2.29, 2.83, 1.47, 1.52], S = [0.67, 0.46, 0.49, 0.585, 0.465, 0.545];
+const CSV_PFS = 'study,diff,se,tau\n' + Y.map((y, i) => `S${i + 1},${y},${S[i]},12`).join('\n');
+const CSV_SAME = 'study,diff,se,tau\nA,1,1,12\nB,1,2,12\nC,1,3,12';
+
+async function run(page, csv) {
+  await page.fill('#csv-area', csv);
+  await page.click('#importCsvBtn');
+  await page.click('#runAnalysis');
+  return page.evaluate(() => ({ report: document.getElementById('resultsTableWrap').innerText,
+    egger: document.getElementById('eggerResult').innerText,
+    eggerShown: document.getElementById('eggerCard').style.display !== 'none' }));
+}
+
+(async () => {
+  let bad = 0;
+  for (const [name, bt, opts] of [
+    ['chrome', chromium, { executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' }],
+    ['firefox', firefox, {}], ['webkit', webkit, {}]]) {
+    if (process.env.ENGINES && !process.env.ENGINES.split(',').includes(name)) continue;
+    const browser = await bt.launch({ headless: true, timeout: 900000, ...opts });
+    const res = { engine: name, version: browser.version(), checks: 0, pass: 0, fails: [] };
+    const ok = (c, w) => { res.checks++; if (c) res.pass++; else res.fails.push(w); };
+    const page = await browser.newPage();
+    page.setDefaultTimeout(900000); page.setDefaultNavigationTimeout(900000);
+    const errs = []; page.on('pageerror', e => errs.push(e.message));
+    await page.goto(URL0);
+    const a = await run(page, CSV_PFS);
+    ok(a.report.includes('Q(5) = 6.76, p = 0.2394'), 'heterogeneity line: ' + a.report.replace(/\s+/g, ' ').slice(-400));
+    ok(!a.report.includes('Q(5) = 6.76, p < 0.001'), 'pooled p printed as p(Q)');
+    ok(/1\.829/.test(a.egger) && /0\.1414/.test(a.egger), 'Egger on real data: ' + a.egger.replace(/\s+/g, ' '));
+    const b = await run(page, CSV_SAME);
+    ok(b.eggerShown && /not computed/i.test(b.egger) && !/NaN/.test(b.egger), 'Egger card on identical effects: ' + b.egger.replace(/\s+/g, ' '));
+    ok(/Egger's test not computed/.test(b.report) && !/t\(1\) =/.test(b.report), 'report on identical effects: ' + b.report.replace(/\s+/g, ' ').slice(-300));
+    ok(errs.length === 0, 'page errors: ' + errs.join('; '));
+    await browser.close();
+    if (res.fails.length) bad++;
+    console.log(JSON.stringify(res));
+  }
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(2); });

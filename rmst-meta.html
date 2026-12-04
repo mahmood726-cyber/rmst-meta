@@ -968,10 +968,16 @@ function eggerTest(diffs, ses) {
   var intercept = zBar - slope * pBar;
 
   // Residuals and MSE
-  var sse = 0;
+  var sse = 0, Szz = 0;
   for (var r = 0; r < k; r++) {
     var resid = z[r] - intercept - slope * p[r];
     sse += resid * resid;
+    Szz += (z[r] - zBar) * (z[r] - zBar);
+  }
+  // B5 / P37: with zero residual variance (e.g. identical effects) the fit is exact and t = 0/0 is undefined; the
+  // page used to print rounding noise or t = NaN with p = 2. Refuse instead (relative tolerance: rounding only).
+  if (!(sse > 1e-20 * Szz)) {
+    return { refused: true, reason: 'residual variance is 0 (the standardised effects lie exactly on the regression line), so the test statistic is 0/0 and undefined' };
   }
   var df = k - 2;
   var mse = sse / df;
@@ -1090,7 +1096,9 @@ function runAnalysis() {
   meta.studies = studies;
   meta.loo = leaveOneOut(studies);
   meta.tauSens = tauSensitivity(studies);
-  meta.egger = eggerTest(diffs, ses);
+  var eggerRes = eggerTest(diffs, ses);
+  meta.egger = eggerRes && !eggerRes.refused ? eggerRes : null;
+  meta.eggerRefusal = eggerRes && eggerRes.refused ? eggerRes.reason : null;
 
   lastResults = meta;
 
@@ -1503,6 +1511,9 @@ function renderAnalysis(meta) {
       '<p class="text-sm mt-1"><strong>' + egInterp + '</strong></p>' +
       '<p class="text-sm text-muted mt-1">Egger\'s test has low power with fewer than 10 studies.</p>';
     document.getElementById('eggerResult').innerHTML = egHtml;
+  } else if (meta.eggerRefusal) {
+    document.getElementById('eggerCard').style.display = '';
+    document.getElementById('eggerResult').innerHTML = '<p class="text-sm"><strong>Not computed:</strong> ' + escapeHtml(meta.eggerRefusal) + '.</p>';
   } else {
     document.getElementById('eggerCard').style.display = 'none';
   }
@@ -1562,7 +1573,9 @@ function renderReport(meta) {
     '</td><td>' + meta.se.toFixed(3) + '</td><td>[' + meta.ci[0].toFixed(3) + ', ' + meta.ci[1].toFixed(3) + ']</td><td>100.0</td></tr>';
   tbl += '</tbody></table>';
   tbl += '<p class="text-sm text-muted mt-1">Heterogeneity: I<sup>2</sup> = ' + meta.I2.toFixed(1) + '%, ' +
-    '\u03C4<sup>2</sup> = ' + meta.tau2.toFixed(4) + ', Q(' + (meta.k - 1) + ') = ' + meta.Q.toFixed(2) + ', ' + pStr + '</p>';
+    '\u03C4<sup>2</sup> = ' + meta.tau2.toFixed(4) + ', Q(' + (meta.k - 1) + ') = ' + meta.Q.toFixed(2) + ', ' +
+    // B5 / P37 (L13): this is the heterogeneity line, so it prints p(Q), not the pooled-effect p-value (pStr)
+    (meta.pQ < 0.001 ? 'p < 0.001' : 'p = ' + meta.pQ.toFixed(4)) + '</p>';
   if (meta.hksj) {
     tbl += '<p class="text-sm text-muted">HKSJ 95% CI: [' + meta.hksj.ci[0].toFixed(3) + ', ' + meta.hksj.ci[1].toFixed(3) + ']</p>';
   }
@@ -1574,6 +1587,8 @@ function renderReport(meta) {
     tbl += '<p class="text-sm text-muted">Egger\'s test: intercept = ' + eg.intercept.toFixed(3) +
       ', t(' + eg.df + ') = ' + eg.t.toFixed(3) + ', p = ' +
       (eg.pValue < 0.001 ? '<0.001' : eg.pValue.toFixed(4)) + '</p>';
+  } else if (meta.eggerRefusal) {
+    tbl += '<p class="text-sm text-muted">Egger\'s test not computed: ' + escapeHtml(meta.eggerRefusal) + '.</p>';
   }
   document.getElementById('resultsTableWrap').innerHTML = tbl;
 
