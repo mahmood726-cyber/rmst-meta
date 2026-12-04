@@ -5,12 +5,17 @@
 // 1. Worked-example PFS differences (diff mode): the Report results-table heterogeneity line prints p(Q) = 0.2394
 //    (R 4.6.0 / metafor 5.2.1: 0.23936098121996377), and the Egger card shows t = 1.829, p = 0.1414.
 // 2. Three identical effects (SE 1, 2, 3): the Egger card and the Report line say "not computed"; no t or p shown.
+//    Same for the P37 corpus probe P6-identical/diff (5, 5, 5; SE 1, 2, 3).
+// 3. Effects 1, 1.00000000001, 0.99999999999 (SE 1, 2, 3): computed, t = -0.048 (exact -1/21; R lm -0.0476332),
+//    p = 0.9697.
 const [base, pwPath] = process.argv.slice(2);
 const { chromium, firefox, webkit } = require(pwPath || 'playwright-core');
 const URL0 = base.replace(/\/+$/, '') + '/rmst-meta.html';
 const Y = [2.45, 1.32, 2.29, 2.83, 1.47, 1.52], S = [0.67, 0.46, 0.49, 0.585, 0.465, 0.545];
 const CSV_PFS = 'study,diff,se,tau\n' + Y.map((y, i) => `S${i + 1},${y},${S[i]},12`).join('\n');
 const CSV_SAME = 'study,diff,se,tau\nA,1,1,12\nB,1,2,12\nC,1,3,12';
+const CSV_CORPUS = 'study,diff,se,tau\nsame 1,5,1,12\nsame 2,5,2,12\nsame 3,5,3,12';
+const CSV_NEAR = 'study,diff,se,tau\nA,1,1,12\nB,1.00000000001,2,12\nC,0.99999999999,3,12';
 
 async function run(page, csv) {
   await page.goto(URL0);   // fresh page: after Run the page switches to the forest tab and hides the CSV box
@@ -53,6 +58,10 @@ if (unknown.length || !wanted.length) {
     const b = await run(page, CSV_SAME);
     ok(b.eggerShown && /not computed/i.test(b.egger) && !/NaN/.test(b.egger), 'Egger card on identical effects: ' + b.egger.replace(/\s+/g, ' '));
     ok(/Egger's test not computed/.test(b.report) && !/t\(1\) =/.test(b.report), 'report on identical effects: ' + b.report.replace(/\s+/g, ' ').slice(-300));
+    const c = await run(page, CSV_CORPUS);
+    ok(c.eggerShown && /not computed/i.test(c.egger) && !/NaN/.test(c.egger), 'Egger card on corpus 5, 5, 5: ' + c.egger.replace(/\s+/g, ' '));
+    const d = await run(page, CSV_NEAR);
+    ok(d.eggerShown && !/not computed/i.test(d.egger) && /-0\.048/.test(d.egger) && /0\.9697/.test(d.egger), 'Egger card on effects differing in the 11th digit: ' + d.egger.replace(/\s+/g, ' '));
     ok(errs.length === 0, 'page errors: ' + errs.join('; '));
     await browser.close();
     if (res.fails.length) bad++;

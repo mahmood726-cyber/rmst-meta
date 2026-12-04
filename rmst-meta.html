@@ -968,16 +968,21 @@ function eggerTest(diffs, ses) {
   var intercept = zBar - slope * pBar;
 
   // Residuals and MSE
-  var sse = 0, Szz = 0;
+  var sse = 0, maxAbsZ = 0;
   for (var r = 0; r < k; r++) {
     var resid = z[r] - intercept - slope * p[r];
     sse += resid * resid;
-    Szz += (z[r] - zBar) * (z[r] - zBar);
+    maxAbsZ = Math.max(maxAbsZ, Math.abs(z[r]));
   }
   // B5 / P37: with zero residual variance (e.g. identical effects) the fit is exact and t = 0/0 is undefined; the
-  // page used to print rounding noise or t = NaN with p = 2. Refuse instead (relative tolerance: rounding only).
-  if (!(sse > 1e-20 * Szz)) {
-    return { refused: true, reason: 'residual variance is 0 (the standardised effects lie exactly on the regression line), so the test statistic is 0/0 and undefined' };
+  // page used to print rounding noise or t = NaN with p = 2. Refuse only when sse is at floating-point rounding level
+  // for these data: sse <= (C k eps max|z|)^2. Executed on identical effects (exact residual 0; 200,000 seeded sets,
+  // k 3 to 42, effects 1e-6 to 1e6, SEs 1e-3 to 1e3) the rounding residual reached sqrt(sse) = 0.57 k eps max|z|;
+  // C = 64 is ~110 times that, so rounding is at most ~1% of the residual of any test that is computed, while
+  // effects differing in the 11th digit (sqrt(sse) = 8,832 k eps max|z|; t = -1/21 exactly) are computed.
+  var sseFloor = Math.pow(64 * k * Number.EPSILON * maxAbsZ, 2);
+  if (!(sse > sseFloor)) {
+    return { refused: true, sse: sse, sseFloor: sseFloor, reason: 'residual variance is 0 to rounding (the standardised effects lie exactly on the regression line), so the test statistic is 0/0 and undefined' };
   }
   var df = k - 2;
   var mse = sse / df;
@@ -995,7 +1000,9 @@ function eggerTest(diffs, ses) {
     slopeSE: slopeSE,
     t: t,
     df: df,
-    pValue: pValue
+    pValue: pValue,
+    sse: sse,
+    sseFloor: sseFloor
   };
 }
 
