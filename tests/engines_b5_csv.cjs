@@ -28,7 +28,7 @@ async function run(page, csv) {
 (async () => {
   let bad = 0;
   for (const [name, bt, opts] of [
-    ['chrome', chromium, { executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' }],
+    ['chrome', chromium, { executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe' }],
     ['firefox', firefox, {}], ['webkit', webkit, {}]]) {
     if (process.env.ENGINES && !process.env.ENGINES.split(',').includes(name)) continue;
     const browser = await bt.launch({ headless: true, timeout: 900000, ...opts });
