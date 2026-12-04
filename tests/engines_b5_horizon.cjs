@@ -40,6 +40,29 @@ async function run(page, csv) {
       const o = await run(page, csv);
       res.checks++; if (want(o)) res.pass++; else res.fails.push(label + ': ' + JSON.stringify(o));
     }
+    // refused rerun on the SAME page: valid run, then blank C's tau* and run again -> previous results must be cleared
+    for (const [label, tau, msg] of [['rerun, C blank', '', /no time horizon/], ['rerun, C at 24', '24', /different time horizons/]]) {
+      await page.goto(URL0);
+      await page.fill('#csv-area', 'study,diff,se,tau\nA,1.2,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12');
+      await page.click('#importCsvBtn');
+      await page.click('#runAnalysis');
+      const st = await page.evaluate(([t]) => {
+        const shown = id => getComputedStyle(document.getElementById(id)).display !== 'none';
+        const snap = () => ({ res: lastResults !== null, svg: document.querySelectorAll('#forestContainer svg, #funnelContainer svg').length,
+          analysis: shown('analysisContent'), report: shown('reportContent'), exp: shown('forestExportBtns') || shown('funnelExportBtns'),
+          empties: shown('forestEmpty') && shown('analysisEmpty') && shown('reportEmpty'), table: document.getElementById('resultsTableWrap').textContent.length,
+          err: document.getElementById('dataErrors').textContent });
+        const before = snap();
+        const rows = Array.from(document.querySelectorAll('.study-row')).filter(r => r.querySelector('[data-field="tau"]'));
+        rows[2].querySelector('[data-field="tau"]').value = t;
+        document.getElementById('runAnalysis').click();
+        return { before, after: snap() };
+      }, [tau]);
+      const b = st.before, a = st.after;
+      const okRun = b.res && b.svg === 2 && b.analysis && b.report && b.exp;
+      const cleared = !a.res && a.svg === 0 && !a.analysis && !a.report && !a.exp && a.empties && a.table === 0 && msg.test(a.err);
+      res.checks++; if (okRun && cleared) res.pass++; else res.fails.push(label + ': ' + JSON.stringify(st));
+    }
     res.checks++; if (errs.length === 0) res.pass++; else res.fails.push('page errors: ' + errs.join('; '));
     await browser.close();
     if (res.fails.length) bad++;

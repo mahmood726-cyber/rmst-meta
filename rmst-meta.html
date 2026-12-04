@@ -1071,12 +1071,26 @@ var lastResults = null;
 
 document.getElementById('runAnalysis').addEventListener('click', runAnalysis);
 
+// A refused run must not leave the previous run's plots, analysis, report and export buttons on screen as if they
+// described the current data: restore every results panel to its empty state.
+function clearResults() {
+  lastResults = null;
+  ['forestContainer', 'funnelContainer', 'pooledStats', 'hetStats', 'compareResult', 'hksjResult', 'piResult', 'looBody',
+    'tauSensResult', 'eggerResult', 'methodsText', 'resultsTableWrap', 'rCode'].forEach(function(id) {
+    var el = document.getElementById(id); if (el) el.innerHTML = '';
+  });
+  ['forestEmpty', 'analysisEmpty', 'reportEmpty'].forEach(function(id) { document.getElementById(id).style.display = ''; });
+  ['analysisContent', 'reportContent', 'forestExportBtns', 'funnelExportBtns'].forEach(function(id) {
+    document.getElementById(id).style.display = 'none';
+  });
+}
+
 function runAnalysis() {
   var errDiv = document.getElementById('dataErrors');
   errDiv.innerHTML = '';
   var studies = collectStudies();
   if (studies.length < 2) {
-    lastResults = null;
+    clearResults();
     errDiv.innerHTML = '<div class="alert alert-warn">Need at least 2 valid studies to run meta-analysis.</div>';
     return;
   }
@@ -1085,7 +1099,7 @@ function runAnalysis() {
   var horizons = [];
   studies.forEach(function(s) { if (s.tau != null && horizons.indexOf(s.tau) < 0) horizons.push(s.tau); });
   if (horizons.length > 1) {
-    lastResults = null;
+    clearResults();
     errDiv.innerHTML = '<div class="alert alert-warn">Studies have different time horizons (tau* = ' + horizons.sort(function(a, b) { return a - b; }).join(', ') +
       '). RMST differences are only comparable at a common horizon; analyse each horizon separately.</div>';
     return;
@@ -1093,7 +1107,7 @@ function runAnalysis() {
   // a row without tau* cannot be assumed to share the others' horizon: refuse rather than pool it silently
   var noHorizon = studies.filter(function(s) { return s.tau == null; }).map(function(s) { return s.name; });
   if (horizons.length === 1 && noHorizon.length > 0) {
-    lastResults = null;
+    clearResults();
     errDiv.innerHTML = '<div class="alert alert-warn">' + escapeHtml(noHorizon.join(', ')) + (noHorizon.length > 1 ? ' have' : ' has') +
       ' no time horizon (tau*), while the other studies use tau* = ' + horizons[0] +
       '. RMST differences are only comparable at a common horizon; enter tau* for every study.</div>';
