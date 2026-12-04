@@ -4,10 +4,13 @@ Defect on master 439db8a: the import split each line on commas and read cells by
 count, and chose the input mode from the first data row's cell count. A decimal comma ("1,2" for 1.2) adds a cell, so
   * "study,diff,se / A,1,2,0.4" imported A as diff = 1, SE = 2 and tau* = 0.4 and pooled it;
   * "study,diff,se,tau / A,1,2,0,4,12" (6 cells) switched the whole file to two-arm mode and misread every row.
-Fix: the expected cell count comes from the header (or the most common row length when there is no header); a row with
-non-empty cells beyond it is not imported and is named in a warning under the Import button.
+Fix: with a header, the expected cell count is the header's and a row with non-empty cells beyond it is not imported
+(named in a warning under the Import button). Without a header nothing says what the schema is, so every row must have
+the same number of fields (empty fields included: "A,11.2,0.6,9.4,0.5," is a two-arm row with a blank tau*); if they do
+not agree the import is refused as a whole rather than guessing from the majority.
 Reference: R 4.6.0 / metafor 5.2.1, rma(yi, sei, method = "REML") on rows B and C: estimate 1.4076923076923076.
-Runs the page in a real browser (playwright-core + system Chrome); skipped when either is unavailable.
+Runs the page in a real browser (playwright-core + Chrome from CHROME_PATH / B5_CHROME, default the Windows system Chrome);
+skipped when either is unavailable, e.g. on Linux CI without CHROME_PATH.
 """
 from __future__ import annotations
 
@@ -23,13 +26,13 @@ ROOT = Path(__file__).resolve().parent.parent
 PAGE = ROOT / "rmst-meta.html"
 HARNESS = Path(__file__).resolve().parent / "b5_page_chrome.cjs"
 NODE = shutil.which("node")
-CHROME = os.environ.get("B5_CHROME", "C:/Program Files/Google/Chrome/Application/chrome.exe")
+CHROME = os.environ.get("CHROME_PATH") or os.environ.get("B5_CHROME", "C:/Program Files/Google/Chrome/Application/chrome.exe")
 R_BC_REML = 1.4076923076923076  # metafor 5.2.1 REML on (0.8, 0.5), (2.1, 0.6)
 
 
 def _page(csv: str, tmp_path):
     if NODE is None or not Path(CHROME).exists():
-        pytest.skip("node or Chrome not available")
+        pytest.skip("node or Chrome not available (set CHROME_PATH)")
     pw = os.environ.get("B5_PLAYWRIGHT_CORE", "playwright-core")
     if subprocess.run([NODE, "-e", f"require({json.dumps(pw)})"], capture_output=True).returncode != 0:
         pytest.skip("playwright-core not resolvable (set B5_PLAYWRIGHT_CORE)")
@@ -63,6 +66,28 @@ def test_declared_extra_column_and_trailing_empty_cell_still_import(tmp_path):
     assert out["csvWarn"].strip() == "", out
 
 
-def test_headerless_file_uses_the_common_row_length(tmp_path):
+R_TWOARM_REML = 2.3382352941176467  # metafor 5.2.1 REML (threshold 1e-12) on (1.8, sqrt(0.61)), (2.7, sqrt(0.41)); tau2 = 0
+
+
+def test_headerless_rows_that_disagree_are_refused(tmp_path):
     out = _page("A,1,2,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12", tmp_path)
-    assert out["mode"] == "diff" and out["meta"] is not None and out["meta"]["names"] == ["B", "C"], out
+    assert out["meta"] is None, out
+    assert "header" in out["csvWarn"].lower(), out
+
+
+def test_headerless_malformed_majority_is_refused(tmp_path):
+    # decimal commas in the MAJORITY of rows: a majority vote takes 5 columns and imports A as (1, 2) and B as (0, 8)
+    out = _page("A,1,2,0.4,12\nB,0,8,0.5,12\nC,2.1,0.6,12", tmp_path)
+    assert out["meta"] is None, out
+    assert "header" in out["csvWarn"].lower(), out
+
+
+def test_headerless_two_arm_rows_with_blank_tau_stay_two_arm(tmp_path):
+    out = _page("A,11.2,0.6,9.4,0.5,\nB,12.3,0.5,9.6,0.4,", tmp_path)
+    assert out["mode"] == "twoarm", out
+    m = out["meta"]
+    assert m is not None and m["names"] == ["A", "B"] and m["taus"] == [None, None], out
+    assert all(abs(a - b) < 1e-12 for a, b in zip(m["diffs"], [1.8, 2.7])), out
+    assert all(abs(a - b) < 1e-12 for a, b in zip(m["ses"], [0.61 ** 0.5, 0.41 ** 0.5])), out
+    assert abs(m["est"] - R_TWOARM_REML) < 1e-9, out
+    assert out["csvWarn"].strip() == "", out
