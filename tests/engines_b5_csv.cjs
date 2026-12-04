@@ -1,0 +1,49 @@
+'use strict';
+// Three-engine check (Chrome, Firefox, WebKit) of the B5 CSV column-count fix in rmst-meta.html, through the page's own
+// CSV import and Run buttons.   node tests/engines_b5_csv.cjs <baseUrl> [playwright-core path]
+// Needs a static server for the repository root; Firefox and WebKit from PLAYWRIGHT_BROWSERS_PATH.
+// Reference: R 4.6.0 / metafor 5.2.1 REML on rows B (0.8, 0.5) and C (2.1, 0.6): 1.4076923076923076.
+const [base, pwPath] = process.argv.slice(2);
+const { chromium, firefox, webkit } = require(pwPath || 'playwright-core');
+const URL0 = base.replace(/\/+$/, '') + '/rmst-meta.html';
+const R_BC = 1.4076923076923076;
+const CASES = [
+  ['no tau column, decimal comma in A', 'study,diff,se\nA,1,2,0.4\nB,0.8,0.5\nC,2.1,0.6', o => o.mode === 'diff' && o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && /A \(4 columns\)/.test(o.warn)],
+  ['decimal comma in first data row', 'study,diff,se,tau\nA,1,2,0,4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.mode === 'diff' && o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && /A \(6 columns\)/.test(o.warn)],
+  ['headerless file', 'A,1,2,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.mode === 'diff' && o.names === 'B,C' && /A \(5 columns\)/.test(o.warn)],
+  ['declared extra column + trailing separator (control)', 'study,diff,se,tau,note\nA,1.2,0.4,12,x\nB,0.8,0.5,12,\nC,2.1,0.6,12,z,', o => o.names === 'A,B,C' && o.warn === ''],
+  ['two-arm file (control)', 'study,r1,se1,r2,se2,tau\nA,11.2,0.6,9.4,0.5,24\nB,12.3,0.5,9.6,0.4,24', o => o.mode === 'twoarm' && o.names === 'A,B' && o.warn === ''],
+];
+
+async function run(page, csv) {
+  await page.goto(URL0);   // fresh page: after Run the page switches to the forest tab and hides the CSV box
+  await page.fill('#csv-area', csv);
+  await page.click('#importCsvBtn');
+  const warn = await page.evaluate(() => document.getElementById('csvWarn').textContent);
+  await page.click('#runAnalysis');
+  return page.evaluate(w => ({ warn: w, mode: document.getElementById('inputMode').value,
+    names: lastResults ? lastResults.studies.map(s => s.name).join(',') : null, est: lastResults ? lastResults.est : null }), warn);
+}
+
+(async () => {
+  let bad = 0;
+  for (const [name, bt, opts] of [
+    ['chrome', chromium, { executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe' }],
+    ['firefox', firefox, {}], ['webkit', webkit, {}]]) {
+    if (process.env.ENGINES && !process.env.ENGINES.split(',').includes(name)) continue;
+    const browser = await bt.launch({ headless: true, timeout: 900000, ...opts });
+    const res = { engine: name, version: browser.version(), checks: 0, pass: 0, fails: [] };
+    const page = await browser.newPage();
+    page.setDefaultTimeout(900000); page.setDefaultNavigationTimeout(900000);
+    const errs = []; page.on('pageerror', e => errs.push(e.message));
+    for (const [label, csv, want] of CASES) {
+      const o = await run(page, csv);
+      res.checks++; if (want(o)) res.pass++; else res.fails.push(label + ': ' + JSON.stringify(o));
+    }
+    res.checks++; if (errs.length === 0) res.pass++; else res.fails.push('page errors: ' + errs.join('; '));
+    await browser.close();
+    if (res.fails.length) bad++;
+    console.log(JSON.stringify(res));
+  }
+  process.exit(bad ? 1 : 0);
+})().catch(e => { console.error(e); process.exit(2); });
