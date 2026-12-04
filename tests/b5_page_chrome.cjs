@@ -1,6 +1,7 @@
 // B5 page harness in a real browser: open rmst-meta.html (file:// URL), paste a CSV, click Import CSV and Run, and print
 // {rows, meta, dataErrors, csvWarn} as JSON.   node b5_page_chrome.cjs <rmst-meta.html> <csv-file>
-// playwright-core is resolved from B5_PLAYWRIGHT_CORE (or NODE_PATH); the browser from B5_CHROME (default: system Chrome).
+// playwright-core is resolved from B5_PLAYWRIGHT_CORE (or NODE_PATH); the browser from CHROME_PATH or B5_CHROME
+// (default: the Windows system Chrome path, so on Linux CI set CHROME_PATH or the tests skip).
 // The pytest wrappers skip when either is unavailable.
 'use strict';
 const fs = require('fs'), path = require('path'), { pathToFileURL } = require('url');
@@ -8,7 +9,7 @@ const [pageFile, csvFile] = process.argv.slice(2);
 const { chromium } = require(process.env.B5_PLAYWRIGHT_CORE || 'playwright-core');
 (async () => {
   const browser = await chromium.launch({ headless: true, timeout: 900000,
-    executablePath: process.env.B5_CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
+    executablePath: process.env.CHROME_PATH || process.env.B5_CHROME || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
   const page = await browser.newPage();
   page.setDefaultTimeout(900000); page.setDefaultNavigationTimeout(900000);
   const errs = []; page.on('pageerror', e => errs.push(e.message));
