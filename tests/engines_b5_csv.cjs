@@ -38,6 +38,8 @@ const CASES = [
   ['headerless two-arm first row NA: named', 'A,NA,0.6,9.4,0.5,24\nB,12.3,0.5,9.6,0.4,24\nC,13.4,0.7,10.1,0.6,24', o => o.mode === 'twoarm' && o.names === 'B,C' && Math.abs(o.est - R_TWOARM_BC) < 1e-9 && o.warn.includes("A (not a number: 'NA')")],
   ['genuine header rmst_diff (control)', 'study,rmst_diff,se,tau\nA,1.2,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.mode === 'diff' && o.names === 'A,B,C' && o.warn === ''],
   ['genuine header with units (control)', 'Trial,Difference (months),SE,tau (months)\nA,1.2,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.mode === 'diff' && o.names === 'A,B,C' && o.warn === ''],
+  ['header whose second name parses as Infinity', 'study,Infinity_diff,se,tau\nA,1.2,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.mode === 'diff' && o.names === 'A,B,C' && o.warn === ''],
+  ['headerless first row Infinity: named', 'A,Infinity,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && o.warn.includes("A (not a number: 'Infinity')")],
 ];
 
 async function run(page, csv) {

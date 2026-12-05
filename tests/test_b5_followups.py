@@ -138,3 +138,16 @@ def test_genuine_two_arm_header_still_works(tmp_path):
     out = _page("study,rmst1,se1,rmst2,se2,tau\nA,11.2,0.6,9.4,0.5,24\nB,12.3,0.5,9.6,0.4,24", tmp_path)
     assert out["mode"] == "twoarm" and out["meta"] is not None and out["meta"]["names"] == ["A", "B"], out
     assert out["csvWarn"].strip() == "", out
+
+
+def test_header_whose_second_name_parses_as_infinity_is_a_header(tmp_path):
+    # review (agy) on PR #19: parseFloat('Infinity_diff') is Infinity, which isNaN() lets through, so this header was
+    # read as a data row and reported as "study (not a number: 'Infinity_diff', 'se', 'tau')"
+    out = _page("study,Infinity_diff,se,tau\nA,1.2,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12", tmp_path)
+    assert out["mode"] == "diff" and out["meta"] is not None and out["meta"]["names"] == ["A", "B", "C"], out
+    assert out["csvWarn"].strip() == "", out
+
+
+def test_headerless_first_row_infinity_is_named(tmp_path):
+    # control: an infinite value in a headerless first row is data and is named (strictNum rejects it)
+    _assert_bc(_page("A,Infinity,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12", tmp_path), "Infinity")
