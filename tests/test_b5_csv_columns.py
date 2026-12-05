@@ -89,10 +89,45 @@ def test_decimal_comma_with_trailing_empty_field_is_not_imported(tmp_path):
 
 
 def test_tsv_decimal_comma_with_trailing_empty_field_is_not_imported(tmp_path):
+    # with one delimiter per file (tab here) the row keeps its 4 fields and '1,2' is reported as not a number
     out = _page("study\tdiff\tse\ttau\nA\t1,2\t0.4\t\nB\t0.8\t0.5\t\nC\t2.1\t0.6\t", tmp_path)
     assert out["meta"] is not None and out["meta"]["names"] == ["B", "C"], out
     assert abs(out["meta"]["est"] - R_BC_REML) < 1e-9, out
-    assert "A (5 columns)" in out["csvWarn"], out
+    assert "A (not a number: '1,2')" in out["csvWarn"], out
+
+
+# Review round 4: a file uses ONE delimiter, taken from its first line (tab if that line contains a tab, else comma;
+# the page does not support semicolons). Splitting every line on both tab and comma let a TSV decimal comma split a
+# cell in two, so 'A<TAB>1,2<TAB>0.4' (tau omitted) looked like a 4-field row and was read as diff 1, SE 2, tau* 0.4.
+# A numeric cell that is not a complete number now leaves its row out, and the row is named in the warning.
+
+
+def test_tsv_decimal_comma_with_tau_omitted_is_not_split(tmp_path):
+    out = _page("study\tdiff\tse\ttau\nA\t1,2\t0.4\nB\t0.8\t0.5\nC\t2.1\t0.6", tmp_path)
+    assert out["meta"] is not None and out["meta"]["names"] == ["B", "C"], out
+    assert abs(out["meta"]["est"] - R_BC_REML) < 1e-9, out
+    assert "A (not a number: '1,2')" in out["csvWarn"], out
+
+
+def test_csv_row_with_a_malformed_number_is_named(tmp_path):
+    out = _page("study,diff,se,tau\nA,1.2abc,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12", tmp_path)
+    assert out["meta"] is not None and out["meta"]["names"] == ["B", "C"], out
+    assert "A (not a number: '1.2abc')" in out["csvWarn"], out
+
+
+def test_plain_tsv_and_tsv_with_tau_omitted_still_import(tmp_path):
+    out = _page("study\tdiff\tse\ttau\nA\t1.2\t0.4\nB\t0.8\t0.5\nC\t2.1\t0.6", tmp_path)
+    assert out["meta"] is not None and out["meta"]["names"] == ["A", "B", "C"], out
+    assert abs(out["meta"]["est"] - R_ABC_REML) < 1e-9 and out["csvWarn"].strip() == "", out
+    out = _page("study\tdiff\tse\ttau\nA\t1.2\t0.4\t12\nB\t0.8\t0.5\t12\nC\t2.1\t0.6\t12", tmp_path)
+    assert out["meta"] is not None and out["meta"]["names"] == ["A", "B", "C"], out
+    assert out["meta"]["taus"] == [12, 12, 12] and out["csvWarn"].strip() == "", out
+
+
+def test_semicolon_file_is_not_read_as_numbers(tmp_path):
+    # semicolons are not a supported delimiter: such a file must not produce numbers from comma-split fragments
+    out = _page("study;diff;se;tau\nA;1,2;0,4;12\nB;0,8;0,5;12\nC;2,1;0,6;12", tmp_path)
+    assert out["meta"] is None, out
 
 
 def test_rows_with_fewer_fields_than_the_header_are_imported(tmp_path):
