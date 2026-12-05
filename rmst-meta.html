@@ -576,7 +576,11 @@ document.getElementById('importCsvBtn').addEventListener('click', function() {
   var text = document.getElementById('csv-area').value;
   if (!text.trim()) return;
   var lines = text.split(/\r?\n/).filter(function(l) { return l.trim().length > 0; });
-  var firstCols = lines[0].split(/[,\t]/);
+  // ONE delimiter per file, taken from the first line: tab if it contains a tab, else comma (semicolons are not
+  // supported). Splitting on both let a decimal comma inside a TSV cell ("1,2") split the cell in two and shift the row.
+  var delim = lines[0].indexOf('\t') >= 0 ? '\t' : ',';
+  var splitLine = function(line) { return line.split(delim); };
+  var firstCols = splitLine(lines[0]);
   // skip header if first cell is non-numeric-ish
   var startIdx = 0;
   if (isNaN(parseFloat(firstCols[1]))) startIdx = 1;
@@ -590,7 +594,7 @@ document.getElementById('importCsvBtn').addEventListener('click', function() {
     warn.appendChild(box);
   };
   // fields in a line (empty ones included: "A,11.2,0.6,9.4,0.5," is a two-arm row with a blank tau*)
-  var fieldCount = function(line) { return line.split(/[,\t]/).length; };
+  var fieldCount = function(line) { return splitLine(line).length; };
   // Expected column count. With a header it is the header's field count (an empty trailing name is still a column:
   // "study,r1,se1,r2,se2," has six). A data row with MORE fields than the header, empty ones included, is not imported:
   // "A,1,2,0.4," under study,diff,se,tau is a decimal comma ("1,2" for 1.2) that shifted the row, not a trailing comma.
@@ -620,10 +624,19 @@ document.getElementById('importCsvBtn').addEventListener('click', function() {
 
   // a field must be a complete number: parseFloat would read '1.2abc' as 1.2
   var strictNum = function(c) { return /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(c) ? Number(c) : NaN; };
+  // numeric columns: a non-empty cell there must be a complete number, otherwise the row is left out and named
+  // (an empty cell is a missing value: the row is imported and the analysis decides whether it is usable)
+  var numCols = testCols >= 6 ? [1, 2, 3, 4, 5] : [1, 2, 3];
   var rejected = [];
   for (var i = startIdx; i < lines.length; i++) {
-    var cols = lines[i].split(/[,\t]/).map(function(c) { return c.trim(); });
-    if (cols.length > testCols) { rejected.push((cols[0] || ('line ' + (i + 1))) + ' (' + cols.length + ' columns)'); continue; }
+    var cols = splitLine(lines[i]).map(function(c) { return c.trim(); });
+    var rowName = cols[0] || ('line ' + (i + 1));
+    if (cols.length > testCols) { rejected.push(rowName + ' (' + cols.length + ' columns)'); continue; }
+    var notNum = numCols.filter(function(j) { return cols[j] != null && cols[j] !== '' && isNaN(strictNum(cols[j])); });
+    if (notNum.length) {
+      rejected.push(rowName + ' (not a number: ' + notNum.map(function(j) { return "'" + cols[j] + "'"; }).join(', ') + ')');
+      continue;
+    }
     if (testCols >= 6) {
       addStudyRow({ name: cols[0] || '', rmst1: strictNum(cols[1]), se1: strictNum(cols[2]), rmst2: strictNum(cols[3]), se2: strictNum(cols[4]), tau: strictNum(cols[5]) });
     } else {
@@ -631,8 +644,8 @@ document.getElementById('importCsvBtn').addEventListener('click', function() {
     }
   }
   if (rejected.length) {
-    showWarn('Not imported: ' + rejected.join('; ') + ' - more columns than the ' + testCols +
-      ' expected. Use a decimal point (1.2, not 1,2).');
+    showWarn('Not imported: ' + rejected.join('; ') + '. Expected ' + testCols + ' columns separated by ' +
+      (delim === '\t' ? 'tabs' : 'commas') + '; use a decimal point (1.2, not 1,2).');
   }
 });
 
