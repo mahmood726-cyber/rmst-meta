@@ -587,12 +587,13 @@ document.getElementById('importCsvBtn').addEventListener('click', function() {
   // never named. A genuine header ("study,rmst_diff,se,tau", "Trial,Difference (months),SE,tau") has no number-like
   // names, so it is still skipped; the first row's cells are then checked like every other data row's below.
   var numberLike = function(c) {
-    return /^[-+]?(\d|\.\d)/.test(c) || /^(na|n\/a|#n\/a|nan|null|none|missing|inf|-inf|\+inf|infinity|-|\.|\?)$/i.test(c);
+    return /^[-+]?(\d|\.\d)/.test(c) || /^(na|n\/a|#n\/a|nan|null|none|missing|[-+]?inf|[-+]?infinity|-|\.|\?)$/i.test(c);
   };
   var otherCells = firstCols.slice(1).filter(function(c) { return c !== ''; });
   var nNumberLike = otherCells.filter(numberLike).length;
   var startIdx = 0;
-  if (isNaN(parseFloat(firstCols[1])) && !(nNumberLike > otherCells.length - nNumberLike)) startIdx = 1;
+  // isFinite, not isNaN: parseFloat('Infinity_diff') is Infinity, which made that header name look like a number
+  if (!isFinite(parseFloat(firstCols[1])) && !(nNumberLike > otherCells.length - nNumberLike)) startIdx = 1;
 
   var warn = document.getElementById('csvWarn');
   warn.innerHTML = '';
