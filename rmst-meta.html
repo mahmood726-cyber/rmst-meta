@@ -256,6 +256,7 @@ th { font-weight: 600; color: var(--text-muted); font-size: 0.8rem; text-transfo
     Difference: Study, RMST_diff, SE_diff, Tau</p>
     <textarea id="csv-area" aria-label="Paste CSV data here" placeholder="Paste CSV rows here..."></textarea>
     <button class="btn btn-primary btn-sm mt-1" id="importCsvBtn">Import CSV</button>
+    <div id="csvWarn" role="status" aria-live="polite"></div>
   </div>
 
   <div class="btn-group">
@@ -570,16 +571,49 @@ document.getElementById('exSglt2').addEventListener('click', function() { loadEx
 
 /* ---------- CSV import ---------- */
 document.getElementById('importCsvBtn').addEventListener('click', function() {
-  var text = document.getElementById('csv-area').value.trim();
-  if (!text) return;
+  // no trim() on the paste or on a line: a trailing tab or comma is an empty field ("A\t11.2\t0.6\t9.4\t0.5\t" is a
+  // two-arm row with a blank tau*); whitespace-only lines are skipped, the others are kept as typed
+  var text = document.getElementById('csv-area').value;
+  if (!text.trim()) return;
   var lines = text.split(/\r?\n/).filter(function(l) { return l.trim().length > 0; });
-  // detect mode from column count of first data row
-  var firstCols = lines[0].split(/[,\t]/);
+  // ONE delimiter per file, taken from the first line: tab if it contains a tab, else comma (semicolons are not
+  // supported). Splitting on both let a decimal comma inside a TSV cell ("1,2") split the cell in two and shift the row.
+  var delim = lines[0].indexOf('\t') >= 0 ? '\t' : ',';
+  var splitLine = function(line) { return line.split(delim); };
+  var firstCols = splitLine(lines[0]);
   // skip header if first cell is non-numeric-ish
   var startIdx = 0;
   if (isNaN(parseFloat(firstCols[1]))) startIdx = 1;
 
-  var testCols = (lines[startIdx] || lines[0]).split(/[,\t]/).length;
+  var warn = document.getElementById('csvWarn');
+  warn.innerHTML = '';
+  var showWarn = function(msg) {
+    var box = document.createElement('div');
+    box.className = 'alert alert-warn';
+    box.textContent = msg;
+    warn.appendChild(box);
+  };
+  // fields in a line (empty ones included: "A,11.2,0.6,9.4,0.5," is a two-arm row with a blank tau*)
+  var fieldCount = function(line) { return splitLine(line).length; };
+  // Expected column count. With a header it is the header's field count (an empty trailing name is still a column:
+  // "study,r1,se1,r2,se2," has six). A data row with MORE fields than the header, empty ones included, is not imported:
+  // "A,1,2,0.4," under study,diff,se,tau is a decimal comma ("1,2" for 1.2) that shifted the row, not a trailing comma.
+  // A row with FEWER fields is imported and its missing trailing columns are read as empty (e.g. tau* blank).
+  // Without a header nothing says what the schema is, so every row must have the same number of fields; otherwise the
+  // import is refused rather than guessed.
+  var testCols;
+  if (startIdx === 1) testCols = fieldCount(lines[0]);
+  else {
+    var counts = lines.map(fieldCount);
+    var distinct = counts.filter(function(n, j) { return counts.indexOf(n) === j; }).sort(function(a, b) { return a - b; });
+    if (distinct.length > 1) {
+      studyContainer.innerHTML = '';
+      showWarn('Nothing imported: there is no header row and the rows have different numbers of fields (' + distinct.join(', ') +
+        '). Add a header row (Study, RMST_diff, SE_diff, Tau or the two-arm columns) and use a decimal point (1.2, not 1,2).');
+      return;
+    }
+    testCols = counts[0];
+  }
   if (testCols >= 6) {
     inputMode.value = 'twoarm';
   } else {
@@ -590,13 +624,28 @@ document.getElementById('importCsvBtn').addEventListener('click', function() {
 
   // a field must be a complete number: parseFloat would read '1.2abc' as 1.2
   var strictNum = function(c) { return /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(c) ? Number(c) : NaN; };
+  // numeric columns: a non-empty cell there must be a complete number, otherwise the row is left out and named
+  // (an empty cell is a missing value: the row is imported and the analysis decides whether it is usable)
+  var numCols = testCols >= 6 ? [1, 2, 3, 4, 5] : [1, 2, 3];
+  var rejected = [];
   for (var i = startIdx; i < lines.length; i++) {
-    var cols = lines[i].split(/[,\t]/).map(function(c) { return c.trim(); });
+    var cols = splitLine(lines[i]).map(function(c) { return c.trim(); });
+    var rowName = cols[0] || ('line ' + (i + 1));
+    if (cols.length > testCols) { rejected.push(rowName + ' (' + cols.length + ' columns)'); continue; }
+    var notNum = numCols.filter(function(j) { return cols[j] != null && cols[j] !== '' && isNaN(strictNum(cols[j])); });
+    if (notNum.length) {
+      rejected.push(rowName + ' (not a number: ' + notNum.map(function(j) { return "'" + cols[j] + "'"; }).join(', ') + ')');
+      continue;
+    }
     if (testCols >= 6) {
       addStudyRow({ name: cols[0] || '', rmst1: strictNum(cols[1]), se1: strictNum(cols[2]), rmst2: strictNum(cols[3]), se2: strictNum(cols[4]), tau: strictNum(cols[5]) });
     } else {
       addStudyRow({ name: cols[0] || '', diff: strictNum(cols[1]), seDiff: strictNum(cols[2]), tau: strictNum(cols[3]) });
     }
+  }
+  if (rejected.length) {
+    showWarn('Not imported: ' + rejected.join('; ') + '. Expected ' + testCols + ' columns separated by ' +
+      (delim === '\t' ? 'tabs' : 'commas') + '; use a decimal point (1.2, not 1,2).');
   }
 });
 
