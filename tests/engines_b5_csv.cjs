@@ -15,6 +15,8 @@ const CASES = [
   ['headerless rows that disagree: refused', 'A,1,2,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.names === null && /no header row/.test(o.warn) && /\(4, 5\)/.test(o.warn)],
   ['headerless malformed majority: refused', 'A,1,2,0.4,12\nB,0,8,0.5,12\nC,2.1,0.6,12', o => o.names === null && /no header row/.test(o.warn)],
   ['headerless two-arm, blank tau: stays two-arm', 'A,11.2,0.6,9.4,0.5,\nB,12.3,0.5,9.6,0.4,', o => o.mode === 'twoarm' && o.names === 'A,B' && Math.abs(o.est - R_TWOARM) < 1e-9 && o.warn === ''],
+  ['header with an empty last name: six columns, two-arm', 'study,r1,se1,r2,se2,\nA,11.2,0.6,9.4,0.5,\nB,12.3,0.5,9.6,0.4,', o => o.mode === 'twoarm' && o.names === 'A,B' && Math.abs(o.est - R_TWOARM) < 1e-9 && o.warn === ''],
+  ['headerless TSV, blank tau: last trailing tab kept', 'A\t11.2\t0.6\t9.4\t0.5\t\nB\t12.3\t0.5\t9.6\t0.4\t', o => o.mode === 'twoarm' && o.names === 'A,B' && Math.abs(o.est - R_TWOARM) < 1e-9 && o.warn === ''],
   ['declared extra column + trailing separator (control)', 'study,diff,se,tau,note\nA,1.2,0.4,12,x\nB,0.8,0.5,12,\nC,2.1,0.6,12,z,', o => o.names === 'A,B,C' && o.warn === ''],
   ['two-arm file (control)', 'study,r1,se1,r2,se2,tau\nA,11.2,0.6,9.4,0.5,24\nB,12.3,0.5,9.6,0.4,24', o => o.mode === 'twoarm' && o.names === 'A,B' && o.warn === ''],
 ];

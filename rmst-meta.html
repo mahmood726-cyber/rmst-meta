@@ -571,8 +571,10 @@ document.getElementById('exSglt2').addEventListener('click', function() { loadEx
 
 /* ---------- CSV import ---------- */
 document.getElementById('importCsvBtn').addEventListener('click', function() {
-  var text = document.getElementById('csv-area').value.trim();
-  if (!text) return;
+  // no trim() on the paste or on a line: a trailing tab or comma is an empty field ("A\t11.2\t0.6\t9.4\t0.5\t" is a
+  // two-arm row with a blank tau*); whitespace-only lines are skipped, the others are kept as typed
+  var text = document.getElementById('csv-area').value;
+  if (!text.trim()) return;
   var lines = text.split(/\r?\n/).filter(function(l) { return l.trim().length > 0; });
   var firstCols = lines[0].split(/[,\t]/);
   // skip header if first cell is non-numeric-ish
@@ -589,13 +591,15 @@ document.getElementById('importCsvBtn').addEventListener('click', function() {
   };
   // fields in a line (empty ones included: "A,11.2,0.6,9.4,0.5," is a two-arm row with a blank tau*)
   var fieldCount = function(line) { return line.split(/[,\t]/).length; };
-  // fields up to the last non-empty one, for comparing a data row with the header
+  // fields up to the last non-empty one: a data row may omit trailing empty fields, but must not have more cells than
+  // the header
   var cellCount = function(line) { var c = line.split(/[,\t]/); while (c.length && !c[c.length - 1].trim()) c.pop(); return c.length; };
-  // Expected column count. With a header it is the header's; a row with more cells (e.g. a decimal comma, "1,2" for
-  // 1.2) would be read with shifted columns, so it is not imported. Without a header nothing says what the schema is,
-  // so every row must have the same number of fields; otherwise the import is refused rather than guessed.
+  // Expected column count. With a header it is the header's field count (an empty trailing name is still a column:
+  // "study,r1,se1,r2,se2," has six); a row with more cells (e.g. a decimal comma, "1,2" for 1.2) would be read with
+  // shifted columns, so it is not imported. Without a header nothing says what the schema is, so every row must have
+  // the same number of fields; otherwise the import is refused rather than guessed.
   var testCols;
-  if (startIdx === 1) testCols = cellCount(lines[0]);
+  if (startIdx === 1) testCols = fieldCount(lines[0]);
   else {
     var counts = lines.map(fieldCount);
     var distinct = counts.filter(function(n, j) { return counts.indexOf(n) === j; }).sort(function(a, b) { return a - b; });
