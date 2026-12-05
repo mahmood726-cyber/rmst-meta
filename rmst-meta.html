@@ -591,13 +591,12 @@ document.getElementById('importCsvBtn').addEventListener('click', function() {
   };
   // fields in a line (empty ones included: "A,11.2,0.6,9.4,0.5," is a two-arm row with a blank tau*)
   var fieldCount = function(line) { return line.split(/[,\t]/).length; };
-  // fields up to the last non-empty one: a data row may omit trailing empty fields, but must not have more cells than
-  // the header
-  var cellCount = function(line) { var c = line.split(/[,\t]/); while (c.length && !c[c.length - 1].trim()) c.pop(); return c.length; };
   // Expected column count. With a header it is the header's field count (an empty trailing name is still a column:
-  // "study,r1,se1,r2,se2," has six); a row with more cells (e.g. a decimal comma, "1,2" for 1.2) would be read with
-  // shifted columns, so it is not imported. Without a header nothing says what the schema is, so every row must have
-  // the same number of fields; otherwise the import is refused rather than guessed.
+  // "study,r1,se1,r2,se2," has six). A data row with MORE fields than the header, empty ones included, is not imported:
+  // "A,1,2,0.4," under study,diff,se,tau is a decimal comma ("1,2" for 1.2) that shifted the row, not a trailing comma.
+  // A row with FEWER fields is imported and its missing trailing columns are read as empty (e.g. tau* blank).
+  // Without a header nothing says what the schema is, so every row must have the same number of fields; otherwise the
+  // import is refused rather than guessed.
   var testCols;
   if (startIdx === 1) testCols = fieldCount(lines[0]);
   else {
@@ -624,7 +623,7 @@ document.getElementById('importCsvBtn').addEventListener('click', function() {
   var rejected = [];
   for (var i = startIdx; i < lines.length; i++) {
     var cols = lines[i].split(/[,\t]/).map(function(c) { return c.trim(); });
-    if (cellCount(lines[i]) > testCols) { rejected.push((cols[0] || ('line ' + (i + 1))) + ' (' + cellCount(lines[i]) + ' columns)'); continue; }
+    if (cols.length > testCols) { rejected.push((cols[0] || ('line ' + (i + 1))) + ' (' + cols.length + ' columns)'); continue; }
     if (testCols >= 6) {
       addStudyRow({ name: cols[0] || '', rmst1: strictNum(cols[1]), se1: strictNum(cols[2]), rmst2: strictNum(cols[3]), se2: strictNum(cols[4]), tau: strictNum(cols[5]) });
     } else {
