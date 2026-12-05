@@ -253,7 +253,8 @@ th { font-weight: 600; color: var(--text-muted); font-size: 0.8rem; text-transfo
   <div class="card no-print">
     <h3>CSV Paste</h3>
     <p class="text-sm text-muted mb-1">Two-arm: Study, RMST_exp, SE_exp, RMST_ctrl, SE_ctrl, Tau<br>
-    Difference: Study, RMST_diff, SE_diff, Tau</p>
+    Difference: Study, RMST_diff, SE_diff, Tau<br>
+    With a header row the column names decide (any order); without one, use this order.</p>
     <textarea id="csv-area" aria-label="Paste CSV data here" placeholder="Paste CSV rows here..."></textarea>
     <button class="btn btn-primary btn-sm mt-1" id="importCsvBtn">Import CSV</button>
     <div id="csvWarn" role="status" aria-live="polite"></div>
@@ -570,6 +571,25 @@ document.getElementById('exNsclc').addEventListener('click', function() { loadEx
 document.getElementById('exSglt2').addEventListener('click', function() { loadExample(EXAMPLE_SGLT2); });
 
 /* ---------- CSV import ---------- */
+// What a CSV header name refers to: 'name', 'tau', 'diff', 'se' (difference mode), 'rmst1', 'se1', 'rmst2', 'se2'
+// (two-arm: 1 = experimental, 2 = control), or null when not recognised. Case, spaces, punctuation and a unit in
+// brackets are ignored: "RMST_diff", "rmst diff", "Difference (months)", "SE_exp", "se1", "tau*", "Tau (mo)".
+function csvHeaderRole(raw) {
+  var s = String(raw).toLowerCase().replace(/\([^)]*\)|\[[^\]]*\]/g, '').replace(/[^a-z0-9]/g, '');
+  if (!s) return null;
+  if (/^(study|studyname|studyid|studylabel|name|trial|trialname|trialid|id|author|authoryear|label|source)$/.test(s)) return 'name';
+  if (/^(tau|taustar|horizon|timehorizon|truncation|truncationtime)$/.test(s)) return 'tau';
+  var SE = /^(se|serror|stderr|standarderror)$/, SE_DIFF = /^(se|serror|stderr|standarderror)(d|diff|difference|rmstdiff|rmstdifference)?$|^(diff|rmstdiff)se$/;
+  if (SE_DIFF.test(s)) return 'se';
+  if (/^(rmstdiff|rmstdifference|rmstd|diff|difference|d|delta|effect|effectsize|estimate|est|yi)$/.test(s)) return 'diff';
+  var m = /^(.+?)(1|exp|experimental|trt|treatment|treated|intervention|active)$/.exec(s), arm = 1;
+  if (!m) { m = /^(.+?)(2|ctrl|control|comparator|placebo|reference|ref)$/.exec(s); arm = 2; }
+  if (!m) return null;
+  var base = m[1].replace(/^(rmst|r|mean)(se)$/, 'se');   // "rmst_se_exp" -> se
+  if (SE.test(base)) return 'se' + arm;
+  if (/^(rmst|r|mean|estimate|est)$/.test(base)) return 'rmst' + arm;
+  return null;
+}
 document.getElementById('importCsvBtn').addEventListener('click', function() {
   // no trim() on the paste or on a line: a trailing tab or comma is an empty field ("A\t11.2\t0.6\t9.4\t0.5\t" is a
   // two-arm row with a blank tau*); whitespace-only lines are skipped, the others are kept as typed
@@ -623,38 +643,83 @@ document.getElementById('importCsvBtn').addEventListener('click', function() {
     }
     testCols = counts[0];
   }
-  if (testCols >= 6) {
-    inputMode.value = 'twoarm';
-  } else {
-    inputMode.value = 'diff';
-  }
+  // Which column holds what. Without a header nothing names the columns, so they are positional (Study, RMST_diff,
+  // SE_diff, Tau, or six columns: Study, RMST_exp, SE_exp, RMST_ctrl, SE_ctrl, Tau). WITH a header the names decide:
+  // reading "study,se,rmst_diff,tau" or control-before-experimental columns by position silently gave wrong numbers.
+  // A header that cannot be mapped (a required column missing or unrecognised, one role named twice, a partial
+  // two-arm set) is refused with the columns named; columns with other names (e.g. a note) are not read.
+  var col;
+  if (startIdx === 1) {
+    var roles = firstCols.map(csvHeaderRole);
+    var seen = {}, dup = [];
+    roles.forEach(function(r, j) {
+      if (!r) return;
+      if (seen[r] != null) dup.push("'" + firstCols[seen[r]] + "' and '" + firstCols[j] + "'");
+      else seen[r] = j;
+    });
+    var unknown = firstCols.filter(function(c, j) { return c !== '' && !roles[j]; }).map(function(c) { return "'" + c + "'"; });
+    var armRoles = ['rmst1', 'se1', 'rmst2', 'se2'];
+    var nArm = armRoles.filter(function(r) { return seen[r] != null; }).length;
+    var hasDiff = seen.diff != null && seen.se != null;
+    var problem = null;
+    if (dup.length) problem = 'columns ' + dup.join(', ') + ' name the same quantity';
+    else if (nArm === 4 && (seen.diff != null || seen.se != null)) problem = 'the header has both two-arm columns and difference columns';
+    else if (nArm > 0 && nArm < 4) problem = 'the two-arm columns are incomplete (found ' + armRoles.filter(function(r) { return seen[r] != null; })
+      .map(function(r) { return "'" + firstCols[seen[r]] + "'"; }).join(', ') + ')';
+    else if (nArm === 0 && !hasDiff) problem = 'no column is recognised as ' +
+      [seen.diff == null ? 'the RMST difference' : '', seen.se == null ? 'the SE of the difference' : ''].filter(Boolean).join(' or ');
+    if (problem) {
+      studyContainer.innerHTML = '';
+      showWarn('Nothing imported: ' + problem + (unknown.length ? '; unrecognised column names: ' + unknown.join(', ') : '') +
+        '. Name the columns Study, RMST_diff, SE_diff, Tau or Study, RMST_exp, SE_exp, RMST_ctrl, SE_ctrl, Tau (any order).');
+      return;
+    }
+    // the study name: the column named so, else the first column when it is not one of the numeric columns
+    col = { name: seen.name != null ? seen.name : (roles[0] ? -1 : 0), tau: seen.tau != null ? seen.tau : -1 };
+    if (nArm === 4) armRoles.forEach(function(r) { col[r] = seen[r]; });
+    else { col.diff = seen.diff; col.se = seen.se; }
+  } else if (testCols >= 6) col = { name: 0, rmst1: 1, se1: 2, rmst2: 3, se2: 4, tau: 5 };
+  else col = { name: 0, diff: 1, se: 2, tau: 3 };
+  var twoArm = col.rmst1 != null;
+  inputMode.value = twoArm ? 'twoarm' : 'diff';
   inputMode.dispatchEvent(new Event('change'));
   studyContainer.innerHTML = '';
 
   // a field must be a complete number: parseFloat would read '1.2abc' as 1.2
   var strictNum = function(c) { return /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/.test(c) ? Number(c) : NaN; };
-  // numeric columns: a non-empty cell there must be a complete number, otherwise the row is left out and named
-  // (an empty cell is a missing value: the row is imported and the analysis decides whether it is usable)
-  var numCols = testCols >= 6 ? [1, 2, 3, 4, 5] : [1, 2, 3];
+  // numeric columns: a non-empty cell there must be a complete number, otherwise the row is left out and named. An
+  // empty (or absent) effect or SE is named too: such a row used to be imported and then dropped by the analysis
+  // without a word. An empty tau* is a missing horizon and is imported (the analysis refuses mixed horizons).
+  var required = twoArm ? ['rmst1', 'se1', 'rmst2', 'se2'] : ['diff', 'se'];
+  var LABEL = { diff: 'RMST difference', se: 'SE of the difference', rmst1: 'RMST exp', se1: 'SE exp', rmst2: 'RMST ctrl', se2: 'SE ctrl' };
+  var numRoles = required.concat(col.tau >= 0 ? ['tau'] : []);
   var rejected = [];
   for (var i = startIdx; i < lines.length; i++) {
     var cols = splitLine(lines[i]).map(function(c) { return c.trim(); });
-    var rowName = cols[0] || ('line ' + (i + 1));
+    var cell = function(r) { var j = col[r]; return j >= 0 && cols[j] != null ? cols[j] : ''; };
+    var rowName = cell('name') || ('line ' + (i + 1));
     if (cols.length > testCols) { rejected.push(rowName + ' (' + cols.length + ' columns)'); continue; }
-    var notNum = numCols.filter(function(j) { return cols[j] != null && cols[j] !== '' && isNaN(strictNum(cols[j])); });
+    var notNum = numRoles.filter(function(r) { return cell(r) !== '' && isNaN(strictNum(cell(r))); });
     if (notNum.length) {
-      rejected.push(rowName + ' (not a number: ' + notNum.map(function(j) { return "'" + cols[j] + "'"; }).join(', ') + ')');
+      rejected.push(rowName + ' (not a number: ' + notNum.map(function(r) { return "'" + cell(r) + "'"; }).join(', ') + ')');
       continue;
     }
-    if (testCols >= 6) {
-      addStudyRow({ name: cols[0] || '', rmst1: strictNum(cols[1]), se1: strictNum(cols[2]), rmst2: strictNum(cols[3]), se2: strictNum(cols[4]), tau: strictNum(cols[5]) });
+    var empty = required.filter(function(r) { return cell(r) === ''; });
+    if (empty.length) {
+      rejected.push(rowName + ' (empty: ' + empty.map(function(r) { return LABEL[r]; }).join(', ') + ')');
+      continue;
+    }
+    if (twoArm) {
+      addStudyRow({ name: cell('name'), rmst1: strictNum(cell('rmst1')), se1: strictNum(cell('se1')), rmst2: strictNum(cell('rmst2')),
+        se2: strictNum(cell('se2')), tau: strictNum(cell('tau')) });
     } else {
-      addStudyRow({ name: cols[0] || '', diff: strictNum(cols[1]), seDiff: strictNum(cols[2]), tau: strictNum(cols[3]) });
+      addStudyRow({ name: cell('name'), diff: strictNum(cell('diff')), seDiff: strictNum(cell('se')), tau: strictNum(cell('tau')) });
     }
   }
   if (rejected.length) {
-    showWarn('Not imported: ' + rejected.join('; ') + '. Expected ' + testCols + ' columns separated by ' +
-      (delim === '\t' ? 'tabs' : 'commas') + '; use a decimal point (1.2, not 1,2).');
+    var malformed = rejected.some(function(r) { return !/ \(empty: [^)]*\)$/.test(r); });
+    showWarn('Not imported: ' + rejected.join('; ') + '.' + (malformed ? ' Expected ' + testCols + ' columns separated by ' +
+      (delim === '\t' ? 'tabs' : 'commas') + '; use a decimal point (1.2, not 1,2).' : ''));
   }
 });
 

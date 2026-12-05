@@ -38,6 +38,19 @@ const CASES = [
   ['headerless two-arm first row NA: named', 'A,NA,0.6,9.4,0.5,24\nB,12.3,0.5,9.6,0.4,24\nC,13.4,0.7,10.1,0.6,24', o => o.mode === 'twoarm' && o.names === 'B,C' && Math.abs(o.est - R_TWOARM_BC) < 1e-9 && o.warn.includes("A (not a number: 'NA')")],
   ['genuine header rmst_diff (control)', 'study,rmst_diff,se,tau\nA,1.2,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.mode === 'diff' && o.names === 'A,B,C' && o.warn === ''],
   ['genuine header with units (control)', 'Trial,Difference (months),SE,tau (months)\nA,1.2,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.mode === 'diff' && o.names === 'A,B,C' && o.warn === ''],
+  // B5: header names decide the columns (any order); unmappable headers are refused with the columns named
+  ['header se before rmst_diff: mapped by name', 'study,se,rmst_diff,tau\nA,0.4,1.2,12\nB,0.5,0.8,12\nC,0.6,2.1,12', o => o.mode === 'diff' && o.names === 'A,B,C' && Math.abs(o.est - R_ABC) < 1e-9 && o.warn === ''],
+  ['header tau first: mapped by name', 'tau,study,SE_diff,RMST_diff\n12,A,0.4,1.2\n12,B,0.5,0.8\n12,C,0.6,2.1', o => o.mode === 'diff' && o.names === 'A,B,C' && Math.abs(o.est - R_ABC) < 1e-9 && o.warn === ''],
+  ['two-arm header control first: sign kept', 'Study,RMST_ctrl,SE_ctrl,RMST_exp,SE_exp,Tau\nA,9.4,0.5,11.2,0.6,24\nB,9.6,0.4,12.3,0.5,24', o => o.mode === 'twoarm' && o.names === 'A,B' && Math.abs(o.est - R_TWOARM) < 1e-9 && o.warn === ''],
+  ['two-arm header SEs first: mapped by name', 'study,se1,se2,rmst1,rmst2,tau\nA,0.6,0.5,11.2,9.4,24\nB,0.5,0.4,12.3,9.6,24', o => o.mode === 'twoarm' && o.names === 'A,B' && Math.abs(o.est - R_TWOARM) < 1e-9 && o.warn === ''],
+  ['documented two-arm names (control)', 'Study,RMST_exp,SE_exp,RMST_ctrl,SE_ctrl,Tau\nA,11.2,0.6,9.4,0.5,24\nB,12.3,0.5,9.6,0.4,24', o => o.mode === 'twoarm' && o.names === 'A,B' && Math.abs(o.est - R_TWOARM) < 1e-9 && o.warn === ''],
+  ['unrecognised header: refused, columns named', 'study,foo,bar,tau\nA,1.2,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.names === null && /Nothing imported/.test(o.warn) && o.warn.includes("'foo'") && o.warn.includes("'bar'")],
+  ['duplicated role: refused', 'study,se,se,tau\nA,1.2,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.names === null && /Nothing imported/.test(o.warn) && o.warn.includes("'se'")],
+  ['partial two-arm header: refused', 'study,rmst1,se1,rmst2,note,tau\nA,11.2,0.6,9.4,0.5,24\nB,12.3,0.5,9.6,0.4,24', o => o.names === null && /Nothing imported/.test(o.warn) && o.warn.includes("'note'")],
+  // B5: an empty effect or SE is named, including in a headerless first row (it used to be read as a header)
+  ['headerless first row blank second cell: named', 'A,,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.mode === 'diff' && o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && o.warn.includes('A (empty: RMST difference)')],
+  ['headerless two-arm first row blank second cell: named', 'A,,0.6,9.4,0.5,24\nB,11.2,0.6,9.4,0.5,24\nC,12.3,0.5,9.6,0.4,24', o => o.mode === 'twoarm' && o.names === 'B,C' && Math.abs(o.est - R_TWOARM) < 1e-9 && o.warn.includes('A (empty: RMST exp)')],
+  ['blank SE under a header: named', 'study,diff,se,tau\nA,1.2,,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && o.warn.includes('A (empty: SE of the difference)')],
 ];
 
 async function run(page, csv) {
