@@ -9,6 +9,8 @@ const URL0 = base.replace(/\/+$/, '') + '/rmst-meta.html';
 const R_BC = 1.4076923076923076;
 // metafor 5.2.1 REML (threshold 1e-12) on (11.2 - 9.4, sqrt(0.61)), (12.3 - 9.6, sqrt(0.41)): tau2 = 0
 const R_TWOARM = 2.3382352941176467;
+// metafor 5.2.1 REML (threshold 1e-12) on (1.2, 0.4), (0.8, 0.5), (2.1, 0.6)
+const R_ABC = 1.2810038031105095;
 const CASES = [
   ['no tau column, decimal comma in A', 'study,diff,se\nA,1,2,0.4\nB,0.8,0.5\nC,2.1,0.6', o => o.mode === 'diff' && o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && /A \(4 columns\)/.test(o.warn)],
   ['decimal comma in first data row', 'study,diff,se,tau\nA,1,2,0,4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.mode === 'diff' && o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && /A \(6 columns\)/.test(o.warn)],
@@ -17,7 +19,11 @@ const CASES = [
   ['headerless two-arm, blank tau: stays two-arm', 'A,11.2,0.6,9.4,0.5,\nB,12.3,0.5,9.6,0.4,', o => o.mode === 'twoarm' && o.names === 'A,B' && Math.abs(o.est - R_TWOARM) < 1e-9 && o.warn === ''],
   ['header with an empty last name: six columns, two-arm', 'study,r1,se1,r2,se2,\nA,11.2,0.6,9.4,0.5,\nB,12.3,0.5,9.6,0.4,', o => o.mode === 'twoarm' && o.names === 'A,B' && Math.abs(o.est - R_TWOARM) < 1e-9 && o.warn === ''],
   ['headerless TSV, blank tau: last trailing tab kept', 'A\t11.2\t0.6\t9.4\t0.5\t\nB\t12.3\t0.5\t9.6\t0.4\t', o => o.mode === 'twoarm' && o.names === 'A,B' && Math.abs(o.est - R_TWOARM) < 1e-9 && o.warn === ''],
-  ['declared extra column + trailing separator (control)', 'study,diff,se,tau,note\nA,1.2,0.4,12,x\nB,0.8,0.5,12,\nC,2.1,0.6,12,z,', o => o.names === 'A,B,C' && o.warn === ''],
+  ['declared extra column, empty last field (control)', 'study,diff,se,tau,note\nA,1.2,0.4,12,x\nB,0.8,0.5,12,\nC,2.1,0.6,12,z', o => o.names === 'A,B,C' && o.warn === ''],
+  ['trailing separator beyond the header: not imported', 'study,diff,se,tau,note\nA,1.2,0.4,12,x\nB,0.8,0.5,12,\nC,2.1,0.6,12,z,', o => o.names === 'A,B' && /C \(6 columns\)/.test(o.warn)],
+  ['decimal comma + trailing empty field: not imported', 'study,diff,se,tau\nA,1,2,0.4,\nB,0.8,0.5,\nC,2.1,0.6,', o => o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && /A \(5 columns\)/.test(o.warn)],
+  ['TSV decimal comma + trailing empty field: not imported', 'study\tdiff\tse\ttau\nA\t1,2\t0.4\t\nB\t0.8\t0.5\t\nC\t2.1\t0.6\t', o => o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && /A \(5 columns\)/.test(o.warn)],
+  ['fewer fields than the header (tau omitted): imported', 'study,diff,se,tau\nA,1.2,0.4\nB,0.8,0.5\nC,2.1,0.6', o => o.names === 'A,B,C' && Math.abs(o.est - R_ABC) < 1e-9 && o.warn === ''],
   ['two-arm file (control)', 'study,r1,se1,r2,se2,tau\nA,11.2,0.6,9.4,0.5,24\nB,12.3,0.5,9.6,0.4,24', o => o.mode === 'twoarm' && o.names === 'A,B' && o.warn === ''],
 ];
 

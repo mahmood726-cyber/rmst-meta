@@ -60,9 +60,46 @@ def test_decimal_comma_in_first_row_does_not_switch_mode(tmp_path):
     assert "A" in out["csvWarn"], out
 
 
-def test_declared_extra_column_and_trailing_empty_cell_still_import(tmp_path):
-    out = _page("study,diff,se,tau,note\nA,1.2,0.4,12,x\nB,0.8,0.5,12,\nC,2.1,0.6,12,z,", tmp_path)
+def test_declared_extra_column_and_empty_last_field_still_import(tmp_path):
+    # rows with exactly as many fields as the header, the last one empty or not, are imported
+    out = _page("study,diff,se,tau,note\nA,1.2,0.4,12,x\nB,0.8,0.5,12,\nC,2.1,0.6,12,z", tmp_path)
     assert out["meta"] is not None and out["meta"]["names"] == ["A", "B", "C"], out
+    assert out["csvWarn"].strip() == "", out
+
+
+# Rule (review round 3): a data row with MORE fields than the header is not imported, whether the extra fields are
+# empty or not ("A,1,2,0.4," under study,diff,se,tau is a decimal comma that shifted the row, not a trailing comma).
+# A row with FEWER fields than the header is imported; the missing trailing columns are read as empty (tau* blank),
+# and a row missing a required value (effect or SE) is then left out by the existing validity check.
+R_ABC_REML = 1.2810038031105095  # metafor 5.2.1 REML (threshold 1e-12) on (1.2, 0.4), (0.8, 0.5), (2.1, 0.6)
+
+
+def test_trailing_separator_beyond_the_header_is_not_imported(tmp_path):
+    out = _page("study,diff,se,tau,note\nA,1.2,0.4,12,x\nB,0.8,0.5,12,\nC,2.1,0.6,12,z,", tmp_path)
+    assert out["meta"] is not None and out["meta"]["names"] == ["A", "B"], out
+    assert "C (6 columns)" in out["csvWarn"], out
+
+
+def test_decimal_comma_with_trailing_empty_field_is_not_imported(tmp_path):
+    # the shifted row has 5 fields under a 4-field header; dropping the empty one made it look like a valid row
+    out = _page("study,diff,se,tau\nA,1,2,0.4,\nB,0.8,0.5,\nC,2.1,0.6,", tmp_path)
+    assert out["meta"] is not None and out["meta"]["names"] == ["B", "C"], out
+    assert abs(out["meta"]["est"] - R_BC_REML) < 1e-9, out
+    assert "A (5 columns)" in out["csvWarn"], out
+
+
+def test_tsv_decimal_comma_with_trailing_empty_field_is_not_imported(tmp_path):
+    out = _page("study\tdiff\tse\ttau\nA\t1,2\t0.4\t\nB\t0.8\t0.5\t\nC\t2.1\t0.6\t", tmp_path)
+    assert out["meta"] is not None and out["meta"]["names"] == ["B", "C"], out
+    assert abs(out["meta"]["est"] - R_BC_REML) < 1e-9, out
+    assert "A (5 columns)" in out["csvWarn"], out
+
+
+def test_rows_with_fewer_fields_than_the_header_are_imported(tmp_path):
+    out = _page("study,diff,se,tau\nA,1.2,0.4\nB,0.8,0.5\nC,2.1,0.6", tmp_path)
+    assert out["meta"] is not None and out["meta"]["names"] == ["A", "B", "C"], out
+    assert out["meta"]["taus"] == [None, None, None], out
+    assert abs(out["meta"]["est"] - R_ABC_REML) < 1e-9, out
     assert out["csvWarn"].strip() == "", out
 
 
