@@ -82,8 +82,7 @@ def test_headerless_malformed_majority_is_refused(tmp_path):
     assert "header" in out["csvWarn"].lower(), out
 
 
-def test_headerless_two_arm_rows_with_blank_tau_stay_two_arm(tmp_path):
-    out = _page("A,11.2,0.6,9.4,0.5,\nB,12.3,0.5,9.6,0.4,", tmp_path)
+def _assert_two_arm_blank_tau(out):
     assert out["mode"] == "twoarm", out
     m = out["meta"]
     assert m is not None and m["names"] == ["A", "B"] and m["taus"] == [None, None], out
@@ -91,3 +90,21 @@ def test_headerless_two_arm_rows_with_blank_tau_stay_two_arm(tmp_path):
     assert all(abs(a - b) < 1e-12 for a, b in zip(m["ses"], [0.61 ** 0.5, 0.41 ** 0.5])), out
     assert abs(m["est"] - R_TWOARM_REML) < 1e-9, out
     assert out["csvWarn"].strip() == "", out
+
+
+def test_headerless_two_arm_rows_with_blank_tau_stay_two_arm(tmp_path):
+    _assert_two_arm_blank_tau(_page("A,11.2,0.6,9.4,0.5,\nB,12.3,0.5,9.6,0.4,", tmp_path))
+
+
+def test_header_with_empty_last_name_keeps_its_column(tmp_path):
+    # an empty trailing header name is still a column: six header fields = two-arm, not difference mode
+    _assert_two_arm_blank_tau(_page("study,r1,se1,r2,se2,\nA,11.2,0.6,9.4,0.5,\nB,12.3,0.5,9.6,0.4,", tmp_path))
+
+
+def test_headerless_tsv_with_blank_tau_keeps_the_last_rows_trailing_tab(tmp_path):
+    # trimming the whole paste removed the last row's trailing tab, so identical six-field rows counted (5, 6)
+    _assert_two_arm_blank_tau(_page("A\t11.2\t0.6\t9.4\t0.5\t\nB\t12.3\t0.5\t9.6\t0.4\t", tmp_path))
+
+
+def test_header_tsv_with_blank_tau(tmp_path):
+    _assert_two_arm_blank_tau(_page("study\tr1\tse1\tr2\tse2\ttau\nA\t11.2\t0.6\t9.4\t0.5\t\nB\t12.3\t0.5\t9.6\t0.4\t", tmp_path))
