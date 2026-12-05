@@ -22,7 +22,11 @@ const CASES = [
   ['declared extra column, empty last field (control)', 'study,diff,se,tau,note\nA,1.2,0.4,12,x\nB,0.8,0.5,12,\nC,2.1,0.6,12,z', o => o.names === 'A,B,C' && o.warn === ''],
   ['trailing separator beyond the header: not imported', 'study,diff,se,tau,note\nA,1.2,0.4,12,x\nB,0.8,0.5,12,\nC,2.1,0.6,12,z,', o => o.names === 'A,B' && /C \(6 columns\)/.test(o.warn)],
   ['decimal comma + trailing empty field: not imported', 'study,diff,se,tau\nA,1,2,0.4,\nB,0.8,0.5,\nC,2.1,0.6,', o => o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && /A \(5 columns\)/.test(o.warn)],
-  ['TSV decimal comma + trailing empty field: not imported', 'study\tdiff\tse\ttau\nA\t1,2\t0.4\t\nB\t0.8\t0.5\t\nC\t2.1\t0.6\t', o => o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && /A \(5 columns\)/.test(o.warn)],
+  ['TSV decimal comma + trailing empty field: not imported', 'study\tdiff\tse\ttau\nA\t1,2\t0.4\t\nB\t0.8\t0.5\t\nC\t2.1\t0.6\t', o => o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && o.warn.includes("A (not a number: '1,2')")],
+  ['TSV decimal comma, tau omitted: not split', 'study\tdiff\tse\ttau\nA\t1,2\t0.4\nB\t0.8\t0.5\nC\t2.1\t0.6', o => o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && o.warn.includes("A (not a number: '1,2')")],
+  ['CSV malformed number: row named', 'study,diff,se,tau\nA,1.2abc,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.names === 'B,C' && o.warn.includes("A (not a number: '1.2abc')")],
+  ['plain TSV, tau omitted (control)', 'study\tdiff\tse\ttau\nA\t1.2\t0.4\nB\t0.8\t0.5\nC\t2.1\t0.6', o => o.names === 'A,B,C' && Math.abs(o.est - R_ABC) < 1e-9 && o.warn === ''],
+  ['semicolon file: no numbers read', 'study;diff;se;tau\nA;1,2;0,4;12\nB;0,8;0,5;12\nC;2,1;0,6;12', o => o.names === null],
   ['fewer fields than the header (tau omitted): imported', 'study,diff,se,tau\nA,1.2,0.4\nB,0.8,0.5\nC,2.1,0.6', o => o.names === 'A,B,C' && Math.abs(o.est - R_ABC) < 1e-9 && o.warn === ''],
   ['two-arm file (control)', 'study,r1,se1,r2,se2,tau\nA,11.2,0.6,9.4,0.5,24\nB,12.3,0.5,9.6,0.4,24', o => o.mode === 'twoarm' && o.names === 'A,B' && o.warn === ''],
 ];
