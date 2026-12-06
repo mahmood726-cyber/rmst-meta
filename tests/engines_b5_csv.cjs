@@ -11,6 +11,8 @@ const R_BC = 1.4076923076923076;
 const R_TWOARM = 2.3382352941176467;
 // metafor 5.2.1 REML (threshold 1e-12) on (1.2, 0.4), (0.8, 0.5), (2.1, 0.6)
 const R_ABC = 1.2810038031105095;
+// metafor 5.2.1 REML (threshold 1e-12) on (12.3 - 9.6, sqrt(0.41)), (13.4 - 10.1, sqrt(0.85)): tau2 = 0
+const R_TWOARM_BC = 2.8952380952380952;
 const CASES = [
   ['no tau column, decimal comma in A', 'study,diff,se\nA,1,2,0.4\nB,0.8,0.5\nC,2.1,0.6', o => o.mode === 'diff' && o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && /A \(4 columns\)/.test(o.warn)],
   ['decimal comma in first data row', 'study,diff,se,tau\nA,1,2,0,4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.mode === 'diff' && o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && /A \(6 columns\)/.test(o.warn)],
@@ -29,6 +31,15 @@ const CASES = [
   ['semicolon file: no numbers read', 'study;diff;se;tau\nA;1,2;0,4;12\nB;0,8;0,5;12\nC;2,1;0,6;12', o => o.names === null],
   ['fewer fields than the header (tau omitted): imported', 'study,diff,se,tau\nA,1.2,0.4\nB,0.8,0.5\nC,2.1,0.6', o => o.names === 'A,B,C' && Math.abs(o.est - R_ABC) < 1e-9 && o.warn === ''],
   ['two-arm file (control)', 'study,r1,se1,r2,se2,tau\nA,11.2,0.6,9.4,0.5,24\nB,12.3,0.5,9.6,0.4,24', o => o.mode === 'twoarm' && o.names === 'A,B' && o.warn === ''],
+  // B5 follow-up: a headerless file whose FIRST row has a malformed number is data, and the bad cell is named
+  ['headerless first row NA: named', 'A,NA,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.mode === 'diff' && o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && o.warn.includes("A (not a number: 'NA')")],
+  ['headerless first row word among numbers: named', 'A,abc,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && o.warn.includes("A (not a number: 'abc')")],
+  ['headerless TSV first row NA: named', 'A\tNA\t0.4\t12\nB\t0.8\t0.5\t12\nC\t2.1\t0.6\t12', o => o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && o.warn.includes("A (not a number: 'NA')")],
+  ['headerless two-arm first row NA: named', 'A,NA,0.6,9.4,0.5,24\nB,12.3,0.5,9.6,0.4,24\nC,13.4,0.7,10.1,0.6,24', o => o.mode === 'twoarm' && o.names === 'B,C' && Math.abs(o.est - R_TWOARM_BC) < 1e-9 && o.warn.includes("A (not a number: 'NA')")],
+  ['genuine header rmst_diff (control)', 'study,rmst_diff,se,tau\nA,1.2,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.mode === 'diff' && o.names === 'A,B,C' && o.warn === ''],
+  ['genuine header with units (control)', 'Trial,Difference (months),SE,tau (months)\nA,1.2,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.mode === 'diff' && o.names === 'A,B,C' && o.warn === ''],
+  ['header whose second name parses as Infinity', 'study,Infinity_diff,se,tau\nA,1.2,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.mode === 'diff' && o.names === 'A,B,C' && o.warn === ''],
+  ['headerless first row Infinity: named', 'A,Infinity,0.4,12\nB,0.8,0.5,12\nC,2.1,0.6,12', o => o.names === 'B,C' && Math.abs(o.est - R_BC) < 1e-9 && o.warn.includes("A (not a number: 'Infinity')")],
 ];
 
 async function run(page, csv) {

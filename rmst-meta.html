@@ -580,10 +580,20 @@ document.getElementById('importCsvBtn').addEventListener('click', function() {
   // supported). Splitting on both let a decimal comma inside a TSV cell ("1,2") split the cell in two and shift the row.
   var delim = lines[0].indexOf('\t') >= 0 ? '\t' : ',';
   var splitLine = function(line) { return line.split(delim); };
-  var firstCols = splitLine(lines[0]);
-  // skip header if first cell is non-numeric-ish
+  var firstCols = splitLine(lines[0]).map(function(c) { return c.trim(); });
+  // Header or data? The first row is data when its second cell starts with a number (as before), and also when its
+  // other non-empty cells are mostly number-like: a number, a number with junk ('1.2abc', '1,2') or a missing-value
+  // code (NA, N/A, NaN, null, -, ., ?). Otherwise "A,NA,0.4,12" was taken as a header and its malformed number was
+  // never named. A genuine header ("study,rmst_diff,se,tau", "Trial,Difference (months),SE,tau") has no number-like
+  // names, so it is still skipped; the first row's cells are then checked like every other data row's below.
+  var numberLike = function(c) {
+    return /^[-+]?(\d|\.\d)/.test(c) || /^(na|n\/a|#n\/a|nan|null|none|missing|[-+]?inf|[-+]?infinity|-|\.|\?)$/i.test(c);
+  };
+  var otherCells = firstCols.slice(1).filter(function(c) { return c !== ''; });
+  var nNumberLike = otherCells.filter(numberLike).length;
   var startIdx = 0;
-  if (isNaN(parseFloat(firstCols[1]))) startIdx = 1;
+  // isFinite, not isNaN: parseFloat('Infinity_diff') is Infinity, which made that header name look like a number
+  if (!isFinite(parseFloat(firstCols[1])) && !(nNumberLike > otherCells.length - nNumberLike)) startIdx = 1;
 
   var warn = document.getElementById('csvWarn');
   warn.innerHTML = '';
@@ -1023,7 +1033,8 @@ function eggerTest(diffs, ses) {
     sse += resid * resid;
     maxAbsZ = Math.max(maxAbsZ, Math.abs(z[r]));
   }
-  // B5 / P37: with zero residual variance (e.g. identical effects) the fit is exact and t = 0/0 is undefined; the
+  // B5 / P37: with zero residual variance the fit is exact, the intercept's standard error is 0 and t = intercept/0 is
+  // undefined (0/0 for identical effects, where the intercept is 0; 1/0 for y = se + 1, where it is 1); the
   // page used to print rounding noise or t = NaN with p = 2. Refuse only when sse is at floating-point rounding level
   // for these data: sse <= (C k eps max|z|)^2. Executed on identical effects (exact residual 0; 200,000 seeded sets,
   // k 3 to 42, effects 1e-6 to 1e6, SEs 1e-3 to 1e3) the rounding residual reached sqrt(sse) = 0.57 k eps max|z|;
@@ -1031,7 +1042,7 @@ function eggerTest(diffs, ses) {
   // effects differing in the 11th digit (sqrt(sse) = 8,832 k eps max|z|; t = -1/21 exactly) are computed.
   var sseFloor = Math.pow(64 * k * Number.EPSILON * maxAbsZ, 2);
   if (!(sse > sseFloor)) {
-    return { refused: true, sse: sse, sseFloor: sseFloor, reason: 'residual variance is 0 to rounding (the standardised effects lie exactly on the regression line), so the test statistic is 0/0 and undefined' };
+    return { refused: true, sse: sse, sseFloor: sseFloor, reason: 'residual variance is 0 to rounding (the standardised effects lie exactly on the regression line), so the standard error of the intercept is 0 and the test statistic t = intercept / standard error is undefined' };
   }
   var df = k - 2;
   var mse = sse / df;
